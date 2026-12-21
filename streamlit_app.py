@@ -207,6 +207,7 @@ def build_summary_table(data: pd.DataFrame, group_col: str, label_fn=None) -> pd
     )
     grp["CTR"] = (grp["링크클릭"] / grp["노출"].replace(0, float("nan")) * 100).fillna(0)
     grp["CPC"] = (grp["광고비"] / grp["링크클릭"].replace(0, float("nan"))).fillna(0)
+    grp["CPM"] = (grp["광고비"] / grp["노출"].replace(0, float("nan")) * 1000).fillna(0)
     grp["CVR"] = (grp["구매"] / grp["링크클릭"].replace(0, float("nan")) * 100).fillna(0)
     grp["CPA"] = (grp["광고비"] / grp["구매"].replace(0, float("nan"))).fillna(0)
     tot = grp[["광고비", "노출", "링크클릭", "구매"]].sum()
@@ -218,6 +219,7 @@ def build_summary_table(data: pd.DataFrame, group_col: str, label_fn=None) -> pd
         "구매":     tot["구매"],
         "CTR": tot["링크클릭"] / tot["노출"] * 100 if tot["노출"] > 0 else 0,
         "CPC": tot["광고비"] / tot["링크클릭"] if tot["링크클릭"] > 0 else 0,
+        "CPM": tot["광고비"] / tot["노출"] * 1000 if tot["노출"] > 0 else 0,
         "CVR": tot["구매"] / tot["링크클릭"] * 100 if tot["링크클릭"] > 0 else 0,
         "CPA": tot["광고비"] / tot["구매"] if tot["구매"] > 0 else 0,
     }])], ignore_index=True)
@@ -232,6 +234,8 @@ def style_summary(df: pd.DataFrame, first_col: str) -> pd.DataFrame:
     s["구매"]     = s["구매"].apply(lambda x: f"{int(x):,}")
     s["CTR"]     = s["CTR"].apply(lambda x: f"{x:.2f}%")
     s["CPC"]     = s["CPC"].apply(lambda x: f"{int(x):,}")
+    if "CPM" in s.columns:
+        s["CPM"] = s["CPM"].apply(lambda x: f"{int(x):,}")
     s["CVR"]     = s["CVR"].apply(lambda x: f"{x:.2f}%")
     s["CPA"]     = s["CPA"].apply(lambda x: f"{int(x):,}")
     return s.rename(columns={"링크클릭": "링크 클릭"})
@@ -1211,7 +1215,7 @@ kpi = calc_kpi(fdf)
 # 탭
 # =============================================================
 render_update_buttons()
-tab1, tab7, tab11, tab4, tab8, tab12, tab5 = st.tabs(["📊 전체 요약", "🖤 블트하 요약", "🍫 초코퐁당 요약", "🥐 단쉐 요약", "⏰ 블트하 시간대별", "⏰ 초코퐁당 시간대별", "⏰ 단쉐 시간대별"])
+tab1, tab7, tab11, tab10, tab8, tab12 = st.tabs(["📊 전체 요약", "🖤 블트하 요약", "🍫 초코퐁당 요약", "🧇 웨하스 요약", "⏰ 블트하 시간대별", "⏰ 초코퐁당 시간대별"])
 # --- TAB 1: 전체 요약 ---
 with tab1:
     render_kpi(kpi)
@@ -1266,7 +1270,7 @@ with tab1:
         )
         st.plotly_chart(fig, use_container_width=True)
     else:
-        daily_tree_table(fdf)
+        daily_tree_table(fdf, with_cpm=True)
     col_a, col_b = st.columns(2)
     with col_a:
         by_adtype = fdf.groupby("영상/이미지 구분")["광고비 (KRW)"].sum().reset_index()
@@ -1297,7 +1301,7 @@ with tab1:
         zip(fdf_m["소재명"], fdf_m["마케터"] if "마케터" in fdf_m.columns else [""] * len(fdf_m))
     ]
     st.markdown("**📅 월별 데이터 추이** (월 클릭 → 제품 → 기획자)")
-    _mo_cols = ["월", "광고비", "노출", "링크 클릭", "구매", "CTR", "CPC", "CVR", "CPA"]
+    _mo_cols = ["월", "광고비", "노출", "링크 클릭", "구매", "CTR", "CPC", "CPM", "CVR", "CPA"]
     _mo_groups = []
     for _mo in sorted(fdf_m["월"].unique()):                      # 월은 시간순
         _mo_sub = fdf_m[fdf_m["월"] == _mo]
@@ -1306,24 +1310,24 @@ with tab1:
         for _prn, _prn_sub in _mo_sub.groupby("_제품명"):
             _code_rows = [
                 (str(_pl),
-                 perf_row(str(_pl), _prn_sub[_prn_sub["_기획자"] == _pl], key_col="월"),
+                 hr_perf_row(str(_pl), _prn_sub[_prn_sub["_기획자"] == _pl], key_col="월"),
                  _prn_sub[_prn_sub["_기획자"] == _pl]["광고비 (KRW)"].sum())
                 for _pl in _prn_sub["_기획자"].unique()
             ]
             _code_rows.sort(key=lambda x: x[2], reverse=True)      # 제품코드: 광고비 내림차순
             _pr_kids.append((
                 str(_prn),
-                perf_row(str(_prn), _prn_sub, key_col="월"),
+                hr_perf_row(str(_prn), _prn_sub, key_col="월"),
                 [(_a, _r) for _a, _r, _ in _code_rows],
                 _prn_sub["광고비 (KRW)"].sum(),
             ))
         _pr_kids.sort(key=lambda x: x[3], reverse=True)            # 제품명: 광고비 내림차순
         _mo_groups.append((
             _mo_label,
-            perf_row(_mo_label, _mo_sub, key_col="월"),
+            hr_perf_row(_mo_label, _mo_sub, key_col="월"),
             [(_a, _r, _k) for _a, _r, _k, _ in _pr_kids],
         ))
-    render_tree_table3(_mo_groups, perf_row("총합계", fdf_m, key_col="월"), _mo_cols)
+    render_tree_table3(_mo_groups, hr_perf_row("총합계", fdf_m, key_col="월"), _mo_cols)
     fdf_w = fdf.copy()
     fdf_w["week_start"] = fdf_w["날짜"].dt.to_period("W").apply(lambda p: p.start_time.date())
     recent_weeks = sorted(fdf_w["week_start"].unique())[-4:]
@@ -1348,7 +1352,7 @@ if False:  # 팝콘 요약 탭 숨김
         st.markdown("---")
         # 1. 일별 광고비 테이블
         st.markdown("**📊 일별 광고비 & CPA**")
-        daily_tree_table(fdf_pc)
+        daily_tree_table(fdf_pc, with_cpm=True)
         st.markdown("---")
         # 2. 이벤트별 성과
         st.markdown("**🎪 이벤트별 성과**")
@@ -1464,8 +1468,9 @@ if False:  # 팝콘 요약 탭 숨김
         st.markdown(f"**🗓 신규소재 집행일자별 성과 (집행시작일 {NEW_CREATIVE_START}~)**")
         render_new_creative_table(fdf_pc)
 
-# --- TAB 4: 단쉐 요약 (2026-10-26 복원 + 블트하 형식으로 재구성) ---
-with tab4:
+# --- TAB 4: 단쉐 요약 (2026-12-21 숨김: st.tabs에서 제외, 데이터·코드 보존.
+#     복원 시 이 줄을 'with tab4:'로 되돌리고 st.tabs에 재추가) ---
+if False:  # 단쉐 요약 탭 숨김
     # 필터: 제품코드 SK 포함 OR 캠페인명 단백질/단쉐
     #  → 신규 제품코드 SK고 등이 캠페인명에 '단백질쉐이크'가 없어도 누락되지 않도록 제품코드 조건 추가
     fdf_sk = fdf[
@@ -1507,19 +1512,19 @@ with tab4:
         sk3_label = f"3차 스킴({SK_SCHEME3_START.strftime('%m/%d')}~{SK_SCHEME3_END.strftime('%m/%d')})"
         sk4_label = f"4차 스킴({SK_SCHEME4_START.strftime('%m/%d')}~{SK_SCHEME4_END.strftime('%m/%d')})"
         _sk_rows = [
-            perf_row(sk1_label, sk_s1),
-            perf_row(sk2_label, sk_s2),
-            perf_row(sk3_label, sk_s3),
-            perf_row(sk4_label, sk_s4),
+            hr_perf_row(sk1_label, sk_s1),
+            hr_perf_row(sk2_label, sk_s2),
+            hr_perf_row(sk3_label, sk_s3),
+            hr_perf_row(sk4_label, sk_s4),
         ]
         # 이벤트명별 행 (광고비 내림차순) — 새 프로모션이 생기면 자동으로 행이 늘어남
         _sk_ev_rows = []
         for _ev, _ev_sub in sk_ev.groupby("스킴명"):
             _ev_label = str(_ev).strip() or "(미분류)"
-            _sk_ev_rows.append((perf_row(_ev_label, _ev_sub), _ev_sub["광고비 (KRW)"].sum()))
+            _sk_ev_rows.append((hr_perf_row(_ev_label, _ev_sub), _ev_sub["광고비 (KRW)"].sum()))
         _sk_ev_rows.sort(key=lambda x: x[1], reverse=True)
         _sk_rows += [_r for _r, _ in _sk_ev_rows]
-        _sk_rows.append(perf_row("총합계", sk_total))
+        _sk_rows.append(hr_perf_row("총합계", sk_total))
         render_pinned_total_table(pd.DataFrame(_sk_rows))
         st.caption(f"{SK_EVENT_BASED_FROM.strftime('%Y-%m-%d')}부터는 스킴(기간) 대신 "
                    f"**이벤트명 기준**으로 행이 자동 생성됩니다.")
@@ -1660,8 +1665,10 @@ def render_hourly_tab(sheet_name: str, kp: str) -> None:
         _tr_rows.append(hr_perf_row("총합계", _de, key_col="시간"))
         render_pinned_total_table(pd.DataFrame(_tr_rows)[_tr_cols], compact=True)
 
-# --- TAB 5: 단쉐 시간대별 (2026-10-26 복원) ---
-with tab5:
+# --- TAB 5: 단쉐 시간대별 (2026-12-21 숨김: st.tabs에서 제외, 데이터·코드 보존.
+#     복원 시 이 줄을 'with tab5:'로 되돌리고 st.tabs에 재추가.
+#     meta_hourly.py 의 단쉐 수집은 숨김과 무관하게 계속 동작) ---
+if False:  # 단쉐 시간대별 탭 숨김
     render_hourly_tab("단쉐_시간대별_원본", "sk")
 
 # --- TAB 12: 초코퐁당 시간대별 ---
@@ -1835,7 +1842,7 @@ with tab11:
         st.markdown("---")
         # 1. 일별 광고비 테이블
         st.markdown("**📊 일별 광고비 & CPA**")
-        daily_tree_table(fdf_pn)
+        daily_tree_table(fdf_pn, with_cpm=True)
         st.markdown("---")
         # 2. 이벤트별 성과
         st.markdown("**🎪 이벤트별 성과**")
@@ -1907,7 +1914,7 @@ if False:  # 스노우콘 요약 탭 숨김
         st.markdown("---")
         # 1. 일별 광고비 테이블
         st.markdown("**📊 일별 광고비 & CPA**")
-        daily_tree_table(fdf_sn)
+        daily_tree_table(fdf_sn, with_cpm=True)
         st.markdown("---")
         # 2. 이벤트별 성과
         st.markdown("**🎪 이벤트별 성과**")
@@ -1968,9 +1975,8 @@ if False:  # 스노우콘 요약 탭 숨김
         st.markdown(f"**🗓 신규소재 집행일자별 성과 (집행시작일 {NEW_CREATIVE_START}~)**")
         render_new_creative_table(fdf_sn)
 
-# --- TAB 10: 웨하스 요약 (2026-10-26 숨김: st.tabs에서 제외, 데이터·코드 보존.
-#     복원 시 이 줄을 'with tab10:'로 되돌리고 st.tabs에 재추가) ---
-if False:  # 웨하스 요약 탭 숨김
+# --- TAB 10: 웨하스 요약 (2026-12-21 복원) ---
+with tab10:
     fdf_wf = fdf[
         fdf["제품코드"].astype(str).str.contains("WF|WB", na=False, regex=True)
         | fdf["캠페인명"].astype(str).str.contains("웨하스", na=False)
@@ -1983,7 +1989,7 @@ if False:  # 웨하스 요약 탭 숨김
         st.markdown("---")
         # 1. 일별 광고비 테이블
         st.markdown("**📊 일별 광고비 & CPA**")
-        daily_tree_table(fdf_wf)
+        daily_tree_table(fdf_wf, with_cpm=True)
         st.markdown("---")
         # 2. 이벤트별 성과
         st.markdown("**🎪 이벤트별 성과**")
